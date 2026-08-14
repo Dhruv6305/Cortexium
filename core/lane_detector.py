@@ -31,8 +31,10 @@ class LaneDetector:
         lane_lines = []
         if lines is not None:
             for line in lines:
-                x1, y1, x2, y2 = line[0]
-                lane_lines.append((x1, y1, x2, y2))
+                parts = line.flatten()
+                if len(parts) == 4:
+                    x1, y1, x2, y2 = parts
+                    lane_lines.append((x1, y1, x2, y2))
                 
         # Calculate lane center and offset
         lane_center = width // 2
