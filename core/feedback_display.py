@@ -639,52 +639,23 @@ class FeedbackDisplay:
             cv2.addWeighted(overlay, alpha, frame, 1.0 - alpha, 0, frame)
 
     def draw_idle_screen(self, frame, audio_muted=False):
-        """Draws the clean video feed with key guide and a status message indicating the system is idle."""
-        h, w = frame.shape[:2]
-        
-        # Center idle text using PIL font
-        self._draw_pil_text(frame, "HUD INACTIVE - PRESS [P] OR [A] TO ENABLE", w // 2, h - 35, self.font_medium, (200, 200, 200), anchor="mm")
-        self._draw_shortcuts_panel(frame, False, False, audio_muted)
+        """Draws clean video frame when idle."""
+        return frame
+
+    def draw_key_guide(self, frame, audio_muted=False):
+        """No-op to prevent legacy key guide text from overlaying."""
         return frame
 
     def display(self, frame, detections, distances, collision_risk, lane_lines, lane_center, score, suggestions, nav_type="straight", nav_alert="", path_active=True, hud_alerts_active=True, audio_muted=False):
-        # 1. Start from a clean copy of the base camera frame to prevent text ghosting between frames (Bug 1)
+        """
+        FeedbackDisplay: Dedicated exclusively to YOLO bounding boxes & lane line detection overlays.
+        All HUD text, speedometers, status cards, and navigation overlays are handled by ARProjector.
+        """
         img = frame.copy()
         h, w = img.shape[:2]
-        
-        # Update dynamic hazard states for banner animation
-        active_h = None
-        if collision_risk:
-            active_h = ("collision risk detected", "danger")
-        elif score < 50:
-            active_h = ("safety score critical", "danger")
-        else:
-            if "Increase following distance" in suggestions:
-                active_h = ("tailgating detected", "danger")
-            elif "Adjust position" in suggestions:
-                active_h = ("lane drift detected", "warning")
-            elif "Unstable steering" in suggestions:
-                active_h = ("steering unstable", "warning")
-                
-        # Fade out old and fade in new banner if state changed
-        if active_h != self.active_hazard:
-            self.banner_alpha.update(0.0)
-            self.banner_scale.update(0.0)
-            if self.banner_alpha.current < 0.05:
-                self.active_hazard = active_h
-        else:
-            if self.active_hazard is not None:
-                self.banner_alpha.update(1.0)
-                self.banner_scale.update(1.0)
-                
-        # 2. Draw 3D Navigation Path
-        if path_active:
-            self.draw_navigation_path(img, lane_center, detections, nav_type, lane_lines)
-            self._draw_nav_banner(img, nav_alert)
-            
-        # 3. Draw Telemetry Overlays
+
         if hud_alerts_active:
-            # Find index of lead vehicle (closest tracking preceding vehicle used in scoring) (Bug 4)
+            # Find index of lead vehicle (closest tracking preceding vehicle used in scoring)
             lead_idx = -1
             if distances:
                 valid_dists = [d for d in distances if d is not None and d < float('inf')]
@@ -695,17 +666,15 @@ class FeedbackDisplay:
                             lead_idx = idx
                             break
 
-            # A. Vehicle Markers (Corner Brackets + Chips)
+            # Vehicle Markers (Corner Brackets + Distance Chips)
             for idx, (det, dist) in enumerate(zip(detections, distances)):
                 if dist > 35:
                     continue
                     
                 x1, y1, x2, y2, cls_id, conf = det
-                
                 is_lead = (idx == lead_idx)
                 
                 if is_lead:
-                    # Determine colors based on safety risk threshold bands (Bug 6)
                     if dist < 10:
                         box_color = self.ui_colors['danger']
                     elif dist < 20:
@@ -715,7 +684,7 @@ class FeedbackDisplay:
                         
                     # Corner brackets for lead vehicle
                     self._draw_corner_brackets(img, x1, y1, x2, y2, box_color, thickness=3, arm_ratio=0.14)
-                    
+
                     # Setup labels
                     class_name = "vehicle"
                     if cls_id == 2: class_name = "car"
@@ -725,39 +694,17 @@ class FeedbackDisplay:
                     
                     cx = x1 + (x2 - x1) // 2
                     
-                    # Upper chip: "<class> · <confidence>%" directly above top edge (Bug 5)
+                    # Upper chip: "<class> · <confidence>%"
                     class_label = f"{class_name} · {int(conf * 100)}%"
                     chip_h = 16
                     self._draw_pill(img, class_label, cx, y1 - chip_h - 4, box_color, self.font_small, opacity=0.18, border_opacity=0.6)
                     
-                    # Lower chip: "<distance>m" directly below bottom edge (Bug 5)
+                    # Lower chip: "<distance>m"
                     dist_label = f"{int(round(dist))}m"
                     self._draw_pill(img, dist_label, cx, y2 + 4, box_color, self.font_small, opacity=0.18, border_opacity=0.6)
                 else:
-                    # Subdued style: thin, neutral low-opacity gray brackets (no text chips) (Bug 4)
+                    # Subdued style: thin, neutral low-opacity gray brackets
                     subdued_color = (120, 120, 120)
                     self._draw_subdued_brackets(img, x1, y1, x2, y2, subdued_color, thickness=1)
-                
-            # B. Circular Safety Score Gauge (Top-Left)
-            self._draw_safety_score_gauge(img, score)
-            
-            # C. Hazard Alert Banner (Top-Center)
-            # Render hazard banner lower if navigation alert banner is actively showing (Bug 3)
-            has_nav = path_active and bool(nav_alert)
-            hazard_cy = 80 if has_nav else 45
-            self._draw_hazard_banner(img, cy=hazard_cy)
-            
-            # D. Steering Offset Bar (Bottom-Center)
-            # Find lane offset from detector (simplistic mock conversion back from center)
-            lane_offset = (lane_center - (w / 2)) * 0.01
-            self._draw_steering_offset_bar(img, lane_offset)
-            
-        else:
-            if path_active:
-                self._draw_pil_text(img, "ALERTS INACTIVE", w - 16, h - 35, self.font_medium, (180, 180, 180), anchor="ra")
-            else:
-                self._draw_pil_text(img, "HUD INACTIVE - PRESS [P] OR [A] TO ENABLE", w // 2, h - 35, self.font_medium, (200, 200, 200), anchor="mm")
-                
-        # E. Shortcuts state guide (Top-Right)
-        self._draw_shortcuts_panel(img, path_active, hud_alerts_active, audio_muted)
+
         return img
