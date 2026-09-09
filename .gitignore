@@ -19,6 +19,16 @@ session_history.json
 *.pt
 *.onnx
 
-# OS files
+# Media & Large Video Files (Prevent Git Push Timeouts)
+data/sample_videos/
+data/debug_crops/
+*.mp4
+*.jpg
+*.jpeg
+*.png
+
+# OS & IDE files
 .DS_Store
 Thumbs.db
+.vscode/
+.env

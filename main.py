@@ -3,6 +3,7 @@ import cv2
 import time
 import os
 import pandas as pd
+import numpy as np
 
 from core.video_input import VideoInput
 from core.driver_context import DriverContextDetector
@@ -23,36 +24,24 @@ from core.ar_projector import ARProjector
 def main():
     parser = argparse.ArgumentParser(description="CORTEXIUM - Context-Aware AI Driving Assistant")
     parser.add_argument("--source", type=str, default="0", help="Video source (webcam index or file path)")
+    parser.add_argument("--telemetry", type=str, default="data/telemetry.csv", help="Path to telemetry CSV file")
+    parser.add_argument("--offset", type=float, default=16.0, help="Sync offset in seconds between video and telemetry")
     parser.add_argument("--ar", "--ar_mode", dest="ar_mode", action="store_true", default=True, help="Enable AR display mode")
     parser.add_argument("--no_ar", dest="ar_mode", action="store_false", help="Disable AR display mode")
     parser.add_argument("--dest", type=str, default=None, help="Destination route (downtown, airport, mall)")
     args = parser.parse_args()
 
-    print("🧠 Initializing Cortexium System...")
-    
-    # Destination selection menu
-    dest = args.dest
-    if not dest:
-        print("\n==============================================")
-        print("🧠 CORTEXIUM XR - Destination Selection")
-        print("==============================================")
-        print(" 1) Downtown (City Streets, Turn Left/Right)")
-        print(" 2) Airport Bypass (Highway Merge, Exit Curve)")
-        print(" 3) Mall Scenic (U-Turn Loop, Lane Changes)")
-        print("==============================================")
-        try:
-            choice = input("Select Destination (1-3) [default 1]: ").strip()
-            dest_map = {"1": "downtown", "2": "airport", "3": "mall"}
-            dest = dest_map.get(choice, "downtown")
-        except Exception:
-            dest = "downtown"
-            
-    print(f"📍 Navigation active for destination: {dest.upper()}\n")
+    print("🧠 Initializing Cortexium System...\n")
     
     # Init modules
     video_in = VideoInput(args.source)
     
     # HUD UI State
+    # Create scalable window
+    window_name = "CORTEXIUM OS"
+    cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+    cv2.resizeWindow(window_name, 540, 960) # Fitted portrait aspect ratio
+
     path_active = True
     hud_alerts_active = True
     session_show_summary = False
@@ -65,24 +54,44 @@ def main():
     rule_engine = RuleEngine()
     feedback_display = FeedbackDisplay()
     session_summary = SessionSummary()
-    nav_director = NavDirector(destination=dest)
+    nav_director = NavDirector(telemetry_file=args.telemetry)
+    nav_director.print_route_summary()
     ar_projector = ARProjector()
     audio_alerts = AudioAlertManager()
     session_logger = SessionLogger()
     
     # Load Telemetry for GPS synchronization
-    print("🛰️ Loading GPS telemetry...")
+    print(f"🛰️ Loading GPS telemetry from: {args.telemetry}...")
+    telemetry_timestamps = None
+    SYNC_OFFSET_SEC = args.offset  # Tunable manual time shift in seconds
+    
     try:
-        telemetry_df = pd.read_csv("data/telemetry.csv")
-        # Create a continuous index so we can lookup by exact frame_count
-        max_frame = int(telemetry_df['frame_idx'].max())
-        telemetry_df = telemetry_df.set_index('frame_idx').reindex(range(max_frame + 100)).ffill().bfill()
+        telemetry_path = args.telemetry
+        if os.path.exists(telemetry_path):
+            raw_df = pd.read_csv(telemetry_path)
+            if 'timestamp_sec' in raw_df.columns:
+                telemetry_df = raw_df.sort_values(by='timestamp_sec').reset_index(drop=True)
+                telemetry_df = telemetry_df.interpolate(method='linear', limit_direction='both')
+                telemetry_timestamps = telemetry_df['timestamp_sec'].to_numpy()
+            elif 'frame_idx' in raw_df.columns:
+                max_frame = int(raw_df['frame_idx'].max())
+                telemetry_df = raw_df.set_index('frame_idx').reindex(range(max_frame + 200))
+                telemetry_df = telemetry_df.interpolate(method='linear', limit_direction='both').reset_index()
+                if 'timestamp_sec' in telemetry_df.columns:
+                    telemetry_timestamps = telemetry_df['timestamp_sec'].to_numpy()
+            else:
+                telemetry_df = raw_df.interpolate(method='linear', limit_direction='both')
+                if 'timestamp_sec' in telemetry_df.columns:
+                    telemetry_timestamps = telemetry_df['timestamp_sec'].to_numpy()
+        else:
+            telemetry_df = None
     except Exception as e:
         print(f"⚠️ Error loading telemetry.csv: {e}")
         telemetry_df = None
         
     frame_count = 0
     last_nav_alert = ""
+    announced_milestones = set()
     
     # State tracking to only speak alerts once on edge-trigger transition
     collision_active = False
@@ -96,6 +105,20 @@ def main():
     
     prev_time = time.time()
     
+    # Frame skipping and cached AI inference state
+    AI_SKIP_FRAMES = 3
+    cached_in_car = True
+    cached_detections = []
+    cached_lane_lines = None
+    cached_lane_center = None
+    cached_lane_offset = 0.0
+    cached_min_dist = float('inf')
+    cached_distances = {}
+    cached_collision_risk = False
+    cached_metrics = {}
+    cached_score = 100
+    cached_suggestions = []
+
     print("🚀 Pipeline active.")
     print("⌨️ Controls: [P] Toggle Path  |  [A] Toggle HUD Alerts  |  [M] Mute/Unmute Audio  |  [S] Show Summary & Exit  |  [Q]/[ESC] Exit")
     
@@ -108,22 +131,50 @@ def main():
         # Track frames
         frame_count += 1
         
-        # Get dynamic navigation route state based on GPS coordinates
+        # --- ABSOLUTE TIME-BASED TELEMETRY SYNCHRONIZATION ---
         curr_lat, curr_lon = None, None
         curr_speed, curr_heading = None, None
+        
         if telemetry_df is not None:
+            # Query exact video playback time in seconds
+            video_time_sec = video_in.cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0 if video_in.cap else (frame_count / 30.0)
+            adjusted_time_sec = video_time_sec + SYNC_OFFSET_SEC
+            
+            if telemetry_timestamps is not None and len(telemetry_timestamps) > 0:
+                # Fast binary search for closest timestamp in the numpy array
+                idx = int(np.searchsorted(telemetry_timestamps, adjusted_time_sec, side='left'))
+                sync_idx = max(0, min(idx, len(telemetry_df) - 1))
+            else:
+                sync_idx = max(0, min(frame_count, len(telemetry_df) - 1))
+
             try:
-                curr_lat = telemetry_df.loc[frame_count, 'latitude']
-                curr_lon = telemetry_df.loc[frame_count, 'longitude']
-                curr_speed = telemetry_df.loc[frame_count, 'speed_kmh'] if 'speed_kmh' in telemetry_df.columns else 0.0
-                curr_heading = telemetry_df.loc[frame_count, 'heading_deg'] if 'heading_deg' in telemetry_df.columns else 0.0
-            except KeyError:
-                pass
+                curr_lat = telemetry_df.loc[sync_idx, 'latitude']
+                curr_lon = telemetry_df.loc[sync_idx, 'longitude']
+                curr_speed = telemetry_df.loc[sync_idx, 'speed_kmh'] if 'speed_kmh' in telemetry_df.columns else 0.0
+                curr_heading = telemetry_df.loc[sync_idx, 'heading_deg'] if 'heading_deg' in telemetry_df.columns else None
+            except KeyError as e:
+                print(f"⚠️ Telemetry column lookup error: {e}")
                 
-        nav_type, nav_alert, maneuver_text, distance_m = nav_director.get_current_nav_state(curr_lat, curr_lon, curr_heading=curr_heading)
-        if nav_alert and nav_alert != last_nav_alert:
-            audio_alerts.speak(nav_alert, "normal")
-            last_nav_alert = nav_alert
+        is_vehicle_moving = (curr_speed is not None and curr_speed >= 1.5)
+        nav_type, nav_alert, maneuver_text, distance_m = nav_director.get_current_nav_state(
+            curr_lat, curr_lon, curr_heading=curr_heading, curr_speed=curr_speed, is_moving=is_vehicle_moving, frame_idx=sync_idx if telemetry_df is not None else frame_count
+        )
+
+        # Synchronized Milestone Audio Announcements (Gated by movement)
+        if is_vehicle_moving and nav_alert:
+            if nav_alert != last_nav_alert:
+                # Initial announcement on new maneuver step
+                spoken_phrase = f"In {int(distance_m)} meters, {nav_alert}" if distance_m > 30 else nav_alert
+                audio_alerts.speak(spoken_phrase, "normal")
+                last_nav_alert = nav_alert
+                announced_milestones = set()
+            else:
+                # Milestone triggers (200m, 100m, 50m)
+                for milestone in [200, 100, 50]:
+                    if milestone not in announced_milestones and distance_m <= milestone and distance_m > (milestone - 15):
+                        audio_alerts.speak(f"In {milestone} meters, {nav_alert}", "normal")
+                        announced_milestones.add(milestone)
+                        break
             
         # FPS calc
         current_time = time.time()
@@ -134,9 +185,33 @@ def main():
             break
 
         if path_active or hud_alerts_active:
-            # 1. Driver Context
-            in_car = context_detector.detect(frame)
-            
+            # 1. Driver Context & Heavy AI Inference (Executed every AI_SKIP_FRAMES or on 1st frame)
+            if frame_count == 1 or frame_count % AI_SKIP_FRAMES == 0:
+                cached_in_car = context_detector.detect(frame)
+                
+                if cached_in_car:
+                    # 2. Vehicle Detection
+                    cached_detections = vehicle_detector.detect(frame)
+                    
+                    # 3. Lane Detection
+                    cached_lane_lines, cached_lane_center, cached_lane_offset = lane_detector.detect(frame)
+                    
+                    # 4. Distance Estimation
+                    cached_min_dist, cached_distances, cached_collision_risk = dist_estimator.estimate(cached_detections)
+                    
+                    # 5. Behavior Analysis
+                    cached_metrics = behavior_analyzer.analyze(cached_lane_offset, cached_min_dist)
+                    
+                    # Core Integration 2 (Behavior Scoring Override)
+                    # Suppress lane-drifting warning and score deductions during turns/curves
+                    if nav_type != "straight":
+                        cached_metrics["lane_deviation"] = 0.0
+                        cached_metrics["lane_stability"] = 0.0
+                    
+                    # 6. Rule Engine
+                    cached_score, cached_suggestions = rule_engine.evaluate(cached_metrics, cached_collision_risk)
+
+            in_car = cached_in_car
             if not in_car:
                 cv2.putText(frame, "System Idle - Driver Not Detected", (50, 50), 
                             cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
@@ -157,26 +232,17 @@ def main():
                     print(f"⌨️ Keyboard: Toggle Mute Audio -> {audio_alerts.muted}")
                 continue
 
-            # 2. Vehicle Detection
-            detections = vehicle_detector.detect(frame)
-            
-            # 3. Lane Detection
-            lane_lines, lane_center, lane_offset = lane_detector.detect(frame)
-            
-            # 4. Distance Estimation
-            min_dist, distances, collision_risk = dist_estimator.estimate(detections)
-            
-            # 5. Behavior Analysis
-            metrics = behavior_analyzer.analyze(lane_offset, min_dist)
-            
-            # Core Integration 2 (Behavior Scoring Override)
-            # Suppress lane-drifting warning and score deductions during turns/curves
-            if nav_type != "straight":
-                metrics["lane_deviation"] = 0.0
-                metrics["lane_stability"] = 0.0
-            
-            # 6. Rule Engine
-            score, suggestions = rule_engine.evaluate(metrics, collision_risk)
+            # Assign cached AI data for this frame
+            detections = cached_detections
+            lane_lines = cached_lane_lines
+            lane_center = cached_lane_center
+            lane_offset = cached_lane_offset
+            min_dist = cached_min_dist
+            distances = cached_distances
+            collision_risk = cached_collision_risk
+            metrics = cached_metrics
+            score = cached_score
+            suggestions = cached_suggestions
             
             # Smooth score to avoid jittering
             smoothed_score = int(score_smoother.smooth(score))
@@ -252,22 +318,40 @@ def main():
             elif nav_type == "straight" and metrics.get("lane_stability", 0) > 0.58:
                 active_alert = "steering unstable"
 
-            # --- Dynamic Metric Calculations ---
+            # --- 1. Target Street Name Resolution ---
+            target_street = ""
+            if hasattr(nav_director, 'route_steps') and nav_director.route_steps:
+                curr_step = nav_director.route_steps[nav_director.current_step_idx]
+                target_street = curr_step.get('street_name', '')
+                if not target_street and 'onto' in maneuver_text.lower():
+                    target_street = maneuver_text.split('onto', 1)[-1].strip()
+                elif not target_street and 'on' in maneuver_text.lower():
+                    target_street = maneuver_text.split('on', 1)[-1].strip()
 
-            # 1. Dynamic Traffic Density from YOLO detections
-            num_vehicles = len(detections) if detections is not None else 0
-            if num_vehicles >= 6:
-                dynamic_traffic = "Heavy"
-                traffic_color_status = "red"
-            elif num_vehicles >= 3:
-                dynamic_traffic = "Moderate"
-                traffic_color_status = "yellow"
-            else:
-                dynamic_traffic = "Normal"
-                traffic_color_status = "green"
+            if not target_street:
+                target_street = "MAIN CORRIDOR"
 
-            # 2. Dynamic Speed Limit
-            # Read from telemetry column if available; otherwise dynamically contextualize
+            # --- 2. Actionable Driving Problem & Suggestion ---
+            detailed_problem = "OPTIMAL"
+            action_suggestion = "MAINTAIN PACE"
+
+            if collision_risk:
+                detailed_problem = "COLLISION HAZARD"
+                action_suggestion = "BRAKE IMMEDIATELY"
+            elif metrics.get("following_distance", float('inf')) < 12.0:
+                detailed_problem = "TAILGATING HAZARD"
+                action_suggestion = "EXPAND GAP (>3 SEC)"
+            elif nav_type == "straight" and metrics.get("lane_deviation", 0) > 0.38:
+                detailed_problem = "LANE DEVIATION"
+                action_suggestion = "RECENTER VEHICLE"
+            elif nav_type == "straight" and metrics.get("lane_stability", 0) > 0.58:
+                detailed_problem = "UNSTABLE STEERING"
+                action_suggestion = "STEADY TRAJECTORY"
+            elif suggestions:
+                detailed_problem = "DRIVING ADVISORY"
+                action_suggestion = suggestions[0].upper()
+
+            # Dynamic speed limit from telemetry dataframe
             dynamic_speed_limit = 40
             if telemetry_df is not None and 'speed_limit' in telemetry_df.columns:
                 try:
@@ -279,7 +363,7 @@ def main():
             elif nav_type == "straight" and curr_speed and curr_speed > 60:
                 dynamic_speed_limit = 60
 
-            # 3. Dynamic Safety Rating
+            # Dynamic Safety Category
             if collision_risk or smoothed_score < 45:
                 dynamic_safety = "Critical Risk"
             elif smoothed_score < 70 or metrics.get("following_distance", float('inf')) < 15.0:
@@ -287,12 +371,12 @@ def main():
             else:
                 dynamic_safety = "Low Risk"
 
-            # Package into telemetry dictionary
             current_telemetry = {
                 'speed': int(curr_speed) if curr_speed is not None else 0,
                 'speed_limit': dynamic_speed_limit,
-                'traffic': dynamic_traffic,
-                'traffic_status': traffic_color_status,
+                'problem': detailed_problem,
+                'suggestion': action_suggestion,
+                'street_name': target_street.upper(),
                 'safety': dynamic_safety,
                 'score': smoothed_score,
                 'fps': int(fps),
@@ -331,8 +415,8 @@ def main():
             display_frame = feedback_display.draw_idle_screen(frame, audio_muted=audio_alerts.muted)
             cv2.imshow("CORTEXIUM OS", display_frame)
             
-        # Keyboard inputs
-        key = cv2.waitKey(1) & 0xFF
+        # Window event pump and pacing (~30 FPS)
+        key = cv2.waitKey(30) & 0xFF
         if key == ord('q') or key == 27: # q or ESC to exit
             break
         elif key == ord('p'): # P to toggle Path

@@ -31,30 +31,14 @@ class AudioAlertManager:
             
         self.last_spoken[message] = current_time
         
-        if priority == "critical":
-            # Clear all pending messages in the queue to interrupt/skip queued normal alerts
-            try:
-                while not self.queue.empty():
-                    self.queue.get_nowait()
-                    self.queue.task_done()
-            except Exception:
-                pass
-                
         if not self.muted:
             print(f"🔊 [TTS Alert] Queueing phrase: '{message}' (Priority: {priority})")
             self.queue.put(message)
         
     def _run_tts(self):
         """
-        Worker thread function that initializes pyttsx3 and processes speech requests.
+        Worker thread function that processes speech requests via pyttsx3 on Windows.
         """
-        # Test if pyttsx3 is importable at startup
-        try:
-            import pyttsx3
-        except Exception as e:
-            print(f"⚠️ Warning: Could not import pyttsx3 ({e}). Audio warnings will be disabled.")
-            return
-            
         while True:
             try:
                 msg = self.queue.get()
@@ -64,18 +48,15 @@ class AudioAlertManager:
                 if not self.muted:
                     print(f"🔊 [TTS Alert] Speaking: '{msg}'")
                     try:
-                        # Initialize COM and the pyttsx3 engine locally for each message.
-                        # This avoids SAPI5 COM threading state locks/hangs on Windows daemon threads.
                         import pythoncom
+                        import pyttsx3
                         pythoncom.CoInitialize()
-                        
                         engine = pyttsx3.init()
                         engine.setProperty('rate', self.rate)
                         engine.setProperty('volume', self.volume)
                         engine.say(msg)
                         engine.runAndWait()
-                        
-                        # Clean up engine resources immediately
+                        engine.stop()
                         del engine
                         pythoncom.CoUninitialize()
                     except Exception as tts_err:

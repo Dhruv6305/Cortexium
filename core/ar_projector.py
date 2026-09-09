@@ -5,134 +5,290 @@ import time
 class ARProjector:
     def __init__(self):
         self.start_time = time.time()
-        # Modern Automotive Palette (BGR)
-        self.cyan_glow = (255, 235, 0)
-        self.emerald = (110, 235, 70)
-        self.neon_amber = (0, 165, 255)
-        self.crimson = (45, 45, 255)
-        self.electric_blue = (255, 175, 40)
-        self.text_white = (245, 245, 245)
-        self.text_dim = (160, 160, 160)
-        self.glass_bg = (18, 18, 22)
-
-    def _draw_rounded_rect(self, img, pt1, pt2, color, radius=12, thickness=-1):
-        x1, y1 = int(pt1[0]), int(pt1[1])
-        x2, y2 = int(pt2[0]), int(pt2[1])
-        r = min(radius, abs(x2 - x1) // 2, abs(y2 - y1) // 2)
         
-        if thickness < 0:
-            cv2.rectangle(img, (x1 + r, y1), (x2 - r, y2), color, -1)
-            cv2.rectangle(img, (x1, y1 + r), (x2, y2 - r), color, -1)
-            cv2.circle(img, (x1 + r, y1 + r), r, color, -1)
-            cv2.circle(img, (x2 - r, y1 + r), r, color, -1)
-            cv2.circle(img, (x1 + r, y2 - r), r, color, -1)
-            cv2.circle(img, (x2 - r, y2 - r), r, color, -1)
-        else:
-            cv2.line(img, (x1 + r, y1), (x2 - r, y1), color, thickness, cv2.LINE_AA)
-            cv2.line(img, (x1 + r, y2), (x2 - r, y2), color, thickness, cv2.LINE_AA)
-            cv2.line(img, (x1, y1 + r), (x1, y2 - r), color, thickness, cv2.LINE_AA)
-            cv2.line(img, (x2, y1 + r), (x2, y2 - r), color, thickness, cv2.LINE_AA)
-            cv2.ellipse(img, (x1 + r, y1 + r), (r, r), 180, 0, 90, color, thickness, cv2.LINE_AA)
-            cv2.ellipse(img, (x2 - r, y1 + r), (r, r), 270, 0, 90, color, thickness, cv2.LINE_AA)
-            cv2.ellipse(img, (x2 - r, y2 - r), (r, r), 0, 0, 90, color, thickness, cv2.LINE_AA)
-            cv2.ellipse(img, (x1 + r, y2 - r), (r, r), 90, 0, 90, color, thickness, cv2.LINE_AA)
+        # Futuristic Cyberpunk / Concept EV Palette (BGR)
+        self.neon_cyan = (255, 230, 0)
+        self.electric_mint = (150, 255, 80)
+        self.laser_green = (80, 255, 120)
+        self.deep_teal = (120, 180, 20)
+        self.warning_amber = (0, 180, 255)
+        self.critical_red = (40, 40, 255)
+        self.white_glow = (255, 255, 255)
+        self.glass_tint = (16, 18, 22)
+        self.border_accent = (90, 110, 120)
 
-    def _draw_ground_turn_arrow(self, frame, maneuver, dist_m, scale, w, h):
-        """
-        Renders a ground-projected 3D turn corridor with a wide, distinct,
-        unmistakable arrowhead pointing into the destination lane.
-        """
+    def _draw_tactical_card(self, frame, x, y, w, h, bg_tint=(18, 22, 28), border_col=(80, 100, 120), alpha=0.78):
+        """Draws a semi-transparent dark glass panel with corner brackets."""
+        overlay = frame.copy()
+        cv2.rectangle(overlay, (x, y), (x + w, y + h), bg_tint, -1)
+        cv2.addWeighted(overlay, alpha, frame, 1.0 - alpha, 0, frame)
+        
+        # Subtle perimeter border
+        cv2.rectangle(frame, (x, y), (x + w, y + h), (40, 50, 60), 1, cv2.LINE_AA)
+        
+        # Sci-Fi corner brackets
+        bracket_len = min(12, w // 6, h // 4)
+        t = 2
+        # Top-Left
+        cv2.line(frame, (x, y), (x + bracket_len, y), border_col, t, cv2.LINE_AA)
+        cv2.line(frame, (x, y), (x, y + bracket_len), border_col, t, cv2.LINE_AA)
+        # Top-Right
+        cv2.line(frame, (x + w, y), (x + w - bracket_len, y), border_col, t, cv2.LINE_AA)
+        cv2.line(frame, (x + w, y), (x + w, y + bracket_len), border_col, t, cv2.LINE_AA)
+        # Bottom-Left
+        cv2.line(frame, (x, y + h), (x + bracket_len, y + h), border_col, t, cv2.LINE_AA)
+        cv2.line(frame, (x, y + h), (x, y + h - bracket_len), border_col, t, cv2.LINE_AA)
+        # Bottom-Right
+        cv2.line(frame, (x + w, y + h), (x + w - bracket_len, y + h), border_col, t, cv2.LINE_AA)
+        cv2.line(frame, (x + w, y + h), (x + w, y + h - bracket_len), border_col, t, cv2.LINE_AA)
+
+    def render_ui(self, frame, telemetry):
+        h, w = frame.shape[:2]
+        is_portrait = h > w
+        scale = w / 1280.0 if not is_portrait else w / 720.0
+        elapsed = time.time() - self.start_time
+
+        font_tech = cv2.FONT_HERSHEY_DUPLEX
+        font_mono = cv2.FONT_HERSHEY_SIMPLEX
+
+        # -------------------------------------------------------------
+        # 1. TOP TACTICAL TELEMETRY RAIL (Problem & Coaching Module)
+        # -------------------------------------------------------------
+        bar_w = int(w * 0.94) if is_portrait else int(w * 0.62)
+        bar_h = int(54 * scale)
+        bar_x = int(w * 0.03) if is_portrait else (w - bar_w) // 2
+        bar_y = int(h * 0.035)
+
+        self._draw_tactical_card(frame, bar_x, bar_y, bar_w, bar_h, self.glass_tint, self.electric_mint)
+
+        # Problem Status / Alert Color
+        problem_txt = str(telemetry.get('problem', 'OPTIMAL')).upper()
+        suggestion_txt = str(telemetry.get('suggestion', 'MAINTAIN PACE')).upper()
+
+        if any(w in problem_txt for w in ["COLLISION", "CRITICAL"]):
+            p_col = self.critical_red
+        elif any(w in problem_txt for w in ["TAILGATING", "DEVIATION", "UNSTABLE", "ADVISORY"]):
+            p_col = self.warning_amber
+        else:
+            p_col = self.electric_mint
+
+        # Module A: Active Problem & Actionable Fix (Expanded width)
+        cv2.circle(frame, (bar_x + int(18 * scale), bar_y + int(bar_h * 0.5)), int(4 * scale), p_col, -1, cv2.LINE_AA)
+        cv2.putText(frame, f"STATUS // {problem_txt}", (bar_x + int(30 * scale), bar_y + int(18 * scale)),
+                    font_mono, 0.32 * scale, p_col, 1, cv2.LINE_AA)
+        cv2.putText(frame, suggestion_txt[:30], (bar_x + int(30 * scale), bar_y + int(40 * scale)),
+                    font_tech, 0.44 * scale, self.white_glow, 1, cv2.LINE_AA)
+
+        # Vertical Divider
+        div1_x = bar_x + int(bar_w * 0.56)
+        cv2.line(frame, (div1_x, bar_y + int(8 * scale)), (div1_x, bar_y + bar_h - int(8 * scale)), (45, 55, 65), 1, cv2.LINE_AA)
+
+        # Module B: Dynamic Speed Limit Sign (Glowing Ring)
+        limit_val = str(telemetry.get('speed_limit', 40))
+        cur_speed = telemetry.get('speed', 0)
+        speeding = cur_speed > int(limit_val)
+
+        ring_x = div1_x + int(42 * scale)
+        ring_y = bar_y + int(bar_h * 0.50)
+        ring_r = int(18 * scale)
+        ring_col = self.critical_red if speeding else self.neon_cyan
+
+        cv2.circle(frame, (ring_x, ring_y), ring_r, (25, 30, 35), -1, cv2.LINE_AA)
+        cv2.circle(frame, (ring_x, ring_y), ring_r, ring_col, max(2, int(2.5 * scale)), cv2.LINE_AA)
+        txt_off = int(9 * scale) if len(limit_val) == 2 else int(13 * scale)
+        cv2.putText(frame, limit_val, (ring_x - txt_off, ring_y + int(6 * scale)), font_tech, 0.52 * scale, self.white_glow, 1, cv2.LINE_AA)
+
+        # Vertical Divider
+        div2_x = div1_x + int(84 * scale)
+        cv2.line(frame, (div2_x, bar_y + int(8 * scale)), (div2_x, bar_y + bar_h - int(8 * scale)), (45, 55, 65), 1, cv2.LINE_AA)
+
+        # Module C: Safety Index / Score
+        safety_status = str(telemetry.get('safety', 'LOW RISK')).upper()
+        s_col = self.critical_red if "CRITICAL" in safety_status else (self.warning_amber if "MODERATE" in safety_status else self.electric_mint)
+        
+        cv2.circle(frame, (div2_x + int(18 * scale), bar_y + int(bar_h * 0.5)), int(4 * scale), s_col, -1, cv2.LINE_AA)
+        cv2.putText(frame, "SAFETY", (div2_x + int(30 * scale), bar_y + int(18 * scale)), font_mono, 0.30 * scale, (140, 160, 170), 1, cv2.LINE_AA)
+        cv2.putText(frame, safety_status, (div2_x + int(30 * scale), bar_y + int(40 * scale)), font_tech, 0.44 * scale, self.white_glow, 1, cv2.LINE_AA)
+
+        # -------------------------------------------------------------
+        # 2. HOLOGRAPHIC 3D GROUND TRACK & CHEVRON HEAD
+        # -------------------------------------------------------------
+        # 3D ROAD-PROJECTED ARROW (Active on diversions: flyovers, ramps, forks, and turns)
+        # -------------------------------------------------------------
+        maneuver = telemetry.get('maneuver', '').lower()
+        dist_m = telemetry.get('distance', 999)
+        is_diversion = any(k in maneuver for k in ["flyover", "ramp", "fork", "turn", "left", "right", "u_turn", "u-turn"])
+        if is_diversion and dist_m <= 300:
+            self._draw_hybrid_turn_arrow(frame, maneuver, dist_m, elapsed, scale, w, h)
+
+        # -------------------------------------------------------------
+        # 3. ENLARGED DIVERSION BANNER (WAYPOINT & TARGET STREET + ICON)
+        # -------------------------------------------------------------
+        street_name = telemetry.get('street_name', '')
+        if maneuver:
+            is_right = "right" in maneuver
+            is_left = "left" in maneuver
+            action_tag = "TURN RIGHT" if is_right else ("TURN LEFT" if is_left else "CONTINUE")
+            
+            # Substantially increased dimensions: taller box with breathing room
+            inst_card_w = int(w * 0.92) if is_portrait else min(int(w * 0.70), int(520 * scale))
+            inst_card_h = int(64 * scale)  # Increased from 38 to 64
+            inst_x = (w - inst_card_w) // 2
+            inst_y = bar_y + bar_h + int(12 * scale)
+
+            # Deep glassmorphic card with bright cyan perimeter brackets
+            self._draw_tactical_card(
+                frame, inst_x, inst_y, inst_card_w, inst_card_h,
+                bg_tint=(14, 18, 24),
+                border_col=self.neon_cyan,
+                alpha=0.82
+            )
+
+            # Left Action Metric: Large Distance Readout
+            dist_str = f"{int(dist_m)}M"
+            cv2.putText(frame, dist_str, (inst_x + int(14 * scale), inst_y + int(44 * scale)),
+                        font_tech, 0.95 * scale, self.neon_cyan, max(2, int(2.2 * scale)), cv2.LINE_AA)
+            cv2.putText(frame, "DISTANCE", (inst_x + int(18 * scale), inst_y + int(56 * scale)),
+                        font_mono, 0.28 * scale, (140, 160, 170), 1, cv2.LINE_AA)
+
+            # Vertical divider separating distance from street name
+            div_dist_x = inst_x + int(96 * scale) if len(dist_str) <= 3 else inst_x + int(112 * scale)
+            cv2.line(frame, (div_dist_x, inst_y + int(10 * scale)), (div_dist_x, inst_y + inst_card_h - int(10 * scale)),
+                     (50, 65, 80), 1, cv2.LINE_AA)
+
+            # Middle Panel: Two-tier Action and Target Street Name
+            # Tier 1: Maneuver directive
+            action_header = f"// {action_tag} ONTO"
+            cv2.putText(frame, action_header, (div_dist_x + int(16 * scale), inst_y + int(24 * scale)),
+                        font_mono, 0.36 * scale, self.electric_mint, 1, cv2.LINE_AA)
+
+            # Tier 2: Large Target Street Name
+            display_street = street_name[:24].upper()
+            cv2.putText(frame, display_street, (div_dist_x + int(16 * scale), inst_y + int(50 * scale)),
+                        font_tech, 0.65 * scale, self.white_glow, max(1, int(1.8 * scale)), cv2.LINE_AA)
+
+            # Right Panel: Directional Vector Icon (Chevron)
+            icon_cx = inst_x + inst_card_w - int(32 * scale)
+            icon_cy = inst_y + int(inst_card_h / 2)
+            s = int(10 * scale)
+
+            if is_right:
+                pts = np.array([[icon_cx - s, icon_cy - s], [icon_cx + s, icon_cy], [icon_cx - s, icon_cy + s]], np.int32)
+                cv2.polylines(frame, [pts], isClosed=False, color=self.neon_cyan, thickness=max(2, int(3 * scale)), lineType=cv2.LINE_AA)
+            elif is_left:
+                pts = np.array([[icon_cx + s, icon_cy - s], [icon_cx - s, icon_cy], [icon_cx + s, icon_cy + s]], np.int32)
+                cv2.polylines(frame, [pts], isClosed=False, color=self.neon_cyan, thickness=max(2, int(3 * scale)), lineType=cv2.LINE_AA)
+            else:
+                pts = np.array([[icon_cx - s, icon_cy + s], [icon_cx, icon_cy - s], [icon_cx + s, icon_cy + s]], np.int32)
+                cv2.polylines(frame, [pts], isClosed=False, color=self.electric_mint, thickness=max(2, int(3 * scale)), lineType=cv2.LINE_AA)
+
+        # -------------------------------------------------------------
+        # 4. DIGITAL COCKPIT VELOCITY DISPLAY (Bottom Left)
+        # -------------------------------------------------------------
+        sp_x = int(w * 0.05)
+        sp_y = int(h * 0.90) if not is_portrait else int(h * 0.86)
+        spd_val = f"{telemetry.get('speed', 0):02d}"
+
+        bracket_w = int(140 * scale)
+        bracket_h = int(60 * scale)
+        self._draw_tactical_card(frame, sp_x - int(8 * scale), sp_y - bracket_h + int(12 * scale), bracket_w, bracket_h, (12, 14, 18), (50, 60, 70), alpha=0.60)
+
+        cv2.putText(frame, spd_val, (sp_x, sp_y), font_tech, 1.4 * scale, self.white_glow, max(2, int(2.5 * scale)), cv2.LINE_AA)
+        cv2.putText(frame, "KM/H", (sp_x + int(len(spd_val) * 32 * scale) + int(6 * scale), sp_y - int(4 * scale)), font_mono, 0.42 * scale, self.neon_cyan, 1, cv2.LINE_AA)
+
+        return frame
+
+    def _draw_hybrid_turn_arrow(self, frame, maneuver, dist_m, elapsed, scale, w, h):
+        is_turn = ("turn" in maneuver.lower() or "left" in maneuver.lower() or "right" in maneuver.lower() or "u_turn" in maneuver.lower() or "u-turn" in maneuver.lower())
         is_left = "left" in maneuver.lower()
-        curve_dir = -1.0 if is_left else 1.0
+        curve_dir = (-1.0 if is_left else 1.0) if is_turn else 0.0
         is_portrait = h > w
 
-        # -------------------------------------------------------------
-        # 1. Distance Dynamics (Progression 0.0 at 100m -> 1.0 at 0m)
-        # -------------------------------------------------------------
-        prog = float(np.clip((100.0 - dist_m) / 100.0, 0.0, 1.0))
+        # --- Visual progression mapped across countdown (visible up to 300m) ---
+        visual_dist = min(float(dist_m), 250.0)
+        prog = float(np.clip((250.0 - visual_dist) / 250.0, 0.0, 1.0))
 
-        # Dynamic depth span along ground plane Z
-        z_start = (1.0 - prog) * 22.0 + prog * 4.0
-        z_end = (1.0 - prog) * 30.0 + prog * 18.0
+        # Ground metric depth bounds (from 28m ahead down to 3.0m bumper)
+        z_start = (1.0 - prog) * 26.0 + prog * 3.0
+        z_end = (1.0 - prog) * 34.0 + prog * 13.0
 
-        num_pts = 20
+        num_pts = 24
         z_vals = np.linspace(z_start, z_end, num_pts)
 
-        # -------------------------------------------------------------
-        # 2. Metric Ribbon Shaft (Biased to Target Lane)
-        # -------------------------------------------------------------
-        ribbon_3d_left = []
-        ribbon_3d_right = []
+        # Starts with small scale stem width, expanding as it approaches
+        stem_half_w = 0.22 + 0.38 * prog
+        
+        # Position distinctly toward the turn side or center lane for straight/flyover
+        if is_turn:
+            lane_origin_bias = curve_dir * (1.60 + 0.40 * prog)
+            max_lateral_sweep = 2.5 + (4.5 * (prog ** 1.3))
+        else:
+            lane_origin_bias = 0.0
+            max_lateral_sweep = 0.0
 
-        base_half_w = 0.35 + 0.35 * prog
-        lane_origin_bias = curve_dir * (0.85 + 0.50 * prog)
+        stem_3d_left = []
+        stem_3d_right = []
+        y_ground = 1.25
 
         for z in z_vals:
             t = (z - z_start) / max(0.01, (z_end - z_start))
-            # Smooth quadratic trajectory into turn pocket
-            lateral_sweep = lane_origin_bias + curve_dir * (3.2 * (t ** 1.8))
-            
-            # Shaft narrows slightly toward the head
-            w_metric = base_half_w * (1.0 - 0.20 * t)
-            y_ground = 1.25  # Camera height above asphalt
+            curve_exp = (1.0 - prog) * 1.8 + prog * 1.1
+            lateral_sweep = lane_origin_bias + curve_dir * (max_lateral_sweep * (t ** curve_exp))
+            w_metric = stem_half_w * (1.0 - 0.15 * t)
 
-            ribbon_3d_left.append([lateral_sweep - w_metric, y_ground, z])
-            ribbon_3d_right.append([lateral_sweep + w_metric, y_ground, z])
+            stem_3d_left.append([lateral_sweep - w_metric, y_ground, z])
+            stem_3d_right.append([lateral_sweep + w_metric, y_ground, z])
 
-        # -------------------------------------------------------------
-        # 3. High-Definition Expanded Arrowhead (Distinct Triangle Cap)
-        # -------------------------------------------------------------
-        # Tangent vector of the turn end
-        last_left = ribbon_3d_left[-1]
-        last_right = ribbon_3d_right[-1]
-        shaft_end_center = [
-            (last_left[0] + last_right[0]) / 2.0,
-            1.25,
-            (last_left[2] + last_right[2]) / 2.0
-        ]
+        t_left = stem_3d_left[-1]
+        t_right = stem_3d_right[-1]
+        stem_end_center = np.array([
+            (t_left[0] + t_right[0]) / 2.0,
+            y_ground,
+            (t_left[2] + t_right[2]) / 2.0
+        ], dtype=np.float32)
 
-        # Arrowhead sizing in metric world space
-        # Wings must be significantly wider than the shaft to survive projection
+        prev_left = stem_3d_left[-3]
+        prev_right = stem_3d_right[-3]
+        stem_prev_center = np.array([
+            (prev_left[0] + prev_right[0]) / 2.0,
+            y_ground,
+            (prev_left[2] + prev_right[2]) / 2.0
+        ], dtype=np.float32)
+
+        dir_vec = stem_end_center - stem_prev_center
+        dir_norm = np.linalg.norm(dir_vec) + 1e-6
+        dir_unit = dir_vec / dir_norm
+
+        if is_turn:
+            # Rotate heading dynamically toward perpendicular as distance drops to 0m
+            lateral_weight = 0.4 + 0.6 * prog
+            dir_unit[0] = dir_unit[0] * (1.0 - lateral_weight) + (curve_dir * 1.0) * lateral_weight
+            dir_unit[2] = dir_unit[2] * (1.0 - lateral_weight) + (0.15) * lateral_weight
+            dir_unit = dir_unit / (np.linalg.norm(dir_unit) + 1e-6)
+
+        perp_unit = np.array([-dir_unit[2], 0.0, dir_unit[0]], dtype=np.float32)
+
         head_length = 2.4 + 1.2 * prog
-        wing_span = 1.8 + 0.8 * prog
-        
-        # Tip extends forward and sharply in the direction of the turn
-        tip_x = shaft_end_center[0] + curve_dir * (head_length * 0.9)
-        tip_z = shaft_end_center[2] + (head_length * 0.4)
-        arrow_tip = [tip_x, 1.25, tip_z]
+        head_wing_span = (stem_half_w * 2.4) + 0.5 * prog
 
-        # Wing base positions with inward notch barb
-        # Left Wing
-        wing_l_x = shaft_end_center[0] + (curve_dir * 0.2) - wing_span
-        wing_l_z = shaft_end_center[2] - 0.5
-        arrow_wing_l = [wing_l_x, 1.25, wing_l_z]
+        arrow_tip_3d = stem_end_center + (dir_unit * head_length)
+        arrow_tip_3d[1] = y_ground
 
-        # Right Wing
-        wing_r_x = shaft_end_center[0] + (curve_dir * 0.2) + wing_span
-        wing_r_z = shaft_end_center[2] - 0.5
-        arrow_wing_r = [wing_r_x, 1.25, wing_r_z]
+        wing_left_3d = stem_end_center - (perp_unit * head_wing_span)
+        wing_right_3d = stem_end_center + (perp_unit * head_wing_span)
 
-        # Assemble closed 3D polygon
         contour_3d = (
-            ribbon_3d_left +
-            [arrow_wing_l, arrow_tip, arrow_wing_r] +
-            ribbon_3d_right[::-1]
+            stem_3d_left +
+            [wing_left_3d.tolist(), arrow_tip_3d.tolist(), wing_right_3d.tolist()] +
+            stem_3d_right[::-1]
         )
         obj_pts = np.array(contour_3d, dtype=np.float32)
 
-        # -------------------------------------------------------------
-        # 4. Camera Intrinsics & Ground Projection
-        # -------------------------------------------------------------
+        # Camera Intrinsics
         focal_length = w * 1.05 if is_portrait else w * 0.95
         cx = w / 2.0
         cy = h * 0.52 if is_portrait else h * 0.56
-
-        camera_matrix = np.array([
-            [focal_length, 0, cx],
-            [0, focal_length, cy],
-            [0, 0, 1]
-        ], dtype=np.float32)
-
+        camera_matrix = np.array([[focal_length, 0, cx], [0, focal_length, cy], [0, 0, 1]], dtype=np.float32)
         dist_coeffs = np.zeros((4, 1), dtype=np.float32)
 
         pitch_angle = np.radians(7.0 if is_portrait else 6.0)
@@ -142,118 +298,11 @@ class ARProjector:
         img_pts, _ = cv2.projectPoints(obj_pts, rvec, tvec, camera_matrix, dist_coeffs)
         poly_2d = img_pts.reshape(-1, 2).astype(np.int32)
 
-        # -------------------------------------------------------------
-        # 5. Volumetric Render with Accentuated Head Border
-        # -------------------------------------------------------------
+        # Render Solid Ground Arrow
         overlay = frame.copy()
-        mint_fill = (120, 240, 110)
-        neon_rim = (220, 255, 210)
-
-        # Fill total ribbon + head shape
-        cv2.fillPoly(overlay, [poly_2d], mint_fill)
-        cv2.addWeighted(overlay, 0.72, frame, 0.28, 0, frame)
-
-        # Outer sharp rim
-        cv2.polylines(frame, [poly_2d], isClosed=True, color=neon_rim,
+        solid_mint = (120, 235, 110)
+        bright_rim = (210, 255, 200)
+        cv2.fillPoly(overlay, [poly_2d], solid_mint)
+        cv2.addWeighted(overlay, 0.78, frame, 0.22, 0, frame)
+        cv2.polylines(frame, [poly_2d], isClosed=True, color=bright_rim,
                       thickness=max(1, int(2.5 * scale)), lineType=cv2.LINE_AA)
-
-        # Draw an inner notch contour line across the head base to separate shaft from tip
-        head_indices = np.array([poly_2d[len(ribbon_3d_left)], 
-                                 poly_2d[len(ribbon_3d_left) + 1], 
-                                 poly_2d[len(ribbon_3d_left) + 2]], np.int32)
-        cv2.polylines(frame, [head_indices], isClosed=False, color=(255, 255, 255),
-                      thickness=max(2, int(3 * scale)), lineType=cv2.LINE_AA)
-
-    def render_ui(self, frame, telemetry):
-        h, w = frame.shape[:2]
-        is_portrait = h > w
-        scale = w / 1280.0 if not is_portrait else w / 720.0
-        font = cv2.FONT_HERSHEY_DUPLEX
-
-        # -------------------------------------------------------------
-        # 1. TOP GLASSMORPHIC STATUS CAPSULE
-        # -------------------------------------------------------------
-        bar_w = int(w * 0.92) if is_portrait else int(w * 0.52)
-        bar_h = int(58 * scale)
-        bar_x = int(w * 0.04) if is_portrait else (w - bar_w) // 2
-        bar_y = int(h * 0.04)
-
-        overlay = frame.copy()
-        # Frosted glass core
-        self._draw_rounded_rect(overlay, (bar_x, bar_y), (bar_x + bar_w, bar_y + bar_h), self.glass_bg, radius=int(14 * scale), thickness=-1)
-        cv2.addWeighted(overlay, 0.82, frame, 0.18, 0, frame)
-        # Subtle glowing neon border
-        self._draw_rounded_rect(frame, (bar_x, bar_y), (bar_x + bar_w, bar_y + bar_h), (75, 75, 85), radius=int(14 * scale), thickness=1)
-
-        # Content Division
-        f_scale = 0.48 * scale
-        text_y = bar_y + int(bar_h * 0.64)
-
-        # Dynamic Traffic Indicator
-        t_val = telemetry.get('traffic', 'Normal')
-        t_col = self.crimson if telemetry.get('traffic_status') == "red" else (self.neon_amber if telemetry.get('traffic_status') == "yellow" else self.emerald)
-        cv2.circle(frame, (bar_x + int(24 * scale), text_y - int(6 * scale)), int(4 * scale), t_col, -1, cv2.LINE_AA)
-        cv2.putText(frame, "TRAFFIC", (bar_x + int(36 * scale), text_y - int(8 * scale)), cv2.FONT_HERSHEY_SIMPLEX, 0.32 * scale, self.text_dim, 1, cv2.LINE_AA)
-        cv2.putText(frame, t_val.upper(), (bar_x + int(36 * scale), text_y + int(8 * scale)), font, f_scale * 0.95, self.text_white, 1, cv2.LINE_AA)
-
-        # Center Speed Limit Badge (Subtle metallic ring)
-        circle_x = bar_x + int(bar_w * 0.50)
-        circle_y = bar_y + int(bar_h * 0.50)
-        c_rad = int(20 * scale)
-        limit_val = str(telemetry.get('speed_limit', 40))
-        cv2.circle(frame, (circle_x, circle_y), c_rad, self.crimson, max(2, int(2.5 * scale)), cv2.LINE_AA)
-        cv2.circle(frame, (circle_x, circle_y), c_rad - 2, (245, 245, 245), -1, cv2.LINE_AA)
-        offset_x = int(10 * scale) if len(limit_val) == 2 else int(15 * scale)
-        cv2.putText(frame, limit_val, (circle_x - offset_x, circle_y + int(7 * scale)), cv2.FONT_HERSHEY_DUPLEX, 0.55 * scale, (20, 20, 20), 1, cv2.LINE_AA)
-
-        # Dynamic Safety Rating
-        s_val = telemetry.get('safety', 'Low Risk')
-        s_col = self.crimson if "Critical" in s_val else (self.neon_amber if "Moderate" in s_val else self.emerald)
-        cv2.circle(frame, (bar_x + int(bar_w * 0.68), text_y - int(6 * scale)), int(4 * scale), s_col, -1, cv2.LINE_AA)
-        cv2.putText(frame, "SAFETY", (bar_x + int(bar_w * 0.68) + int(12 * scale), text_y - int(8 * scale)), cv2.FONT_HERSHEY_SIMPLEX, 0.32 * scale, self.text_dim, 1, cv2.LINE_AA)
-        cv2.putText(frame, s_val.upper(), (bar_x + int(bar_w * 0.68) + int(12 * scale), text_y + int(8 * scale)), font, f_scale * 0.95, self.text_white, 1, cv2.LINE_AA)
-
-        # -------------------------------------------------------------
-        # 2. GROUND-PROJECTED 3D CURVED TURN ARROW
-        # -------------------------------------------------------------
-        maneuver = telemetry.get('maneuver', '')
-        dist = telemetry.get('distance', 999)
-        maneuver_lower = maneuver.lower()
-        if ("turn" in maneuver_lower or "ramp" in maneuver_lower or "exit" in maneuver_lower) and dist <= 100:
-            self._draw_ground_turn_arrow(frame, maneuver_lower, dist, scale, w, h)
-
-        # -------------------------------------------------------------
-        # 3. COMPACT FLOATING MANEUVER DISTANCE PILL
-        # -------------------------------------------------------------
-        if maneuver and dist < 500:
-            dist_txt = f"{int(dist)}m"
-            inst_txt = maneuver.upper()
-            d_w = int(220 * scale)
-            d_h = int(36 * scale)
-            d_x = (w - d_w) // 2
-            d_y = bar_y + bar_h + int(14 * scale)
-
-            pill_overlay = frame.copy()
-            self._draw_rounded_rect(pill_overlay, (d_x, d_y), (d_x + d_w, d_y + d_h), (25, 26, 32), radius=int(8 * scale), thickness=-1)
-            cv2.addWeighted(pill_overlay, 0.85, frame, 0.15, 0, frame)
-            self._draw_rounded_rect(frame, (d_x, d_y), (d_x + d_w, d_y + d_h), (70, 75, 85), radius=int(8 * scale), thickness=1)
-
-            cv2.putText(frame, dist_txt, (d_x + int(14 * scale), d_y + int(d_h * 0.68)), font, 0.48 * scale, self.emerald, 1, cv2.LINE_AA)
-            cv2.putText(frame, inst_txt[:16], (d_x + int(70 * scale), d_y + int(d_h * 0.68)), cv2.FONT_HERSHEY_SIMPLEX, 0.40 * scale, self.text_white, 1, cv2.LINE_AA)
-
-        # -------------------------------------------------------------
-        # 4. DIGITAL COCKPIT SPEEDOMETER (Bottom-Left)
-        # -------------------------------------------------------------
-        speed_val = str(telemetry.get('speed', 0))
-        sp_x = int(w * 0.05)
-        sp_y = int(h * 0.90) if not is_portrait else int(h * 0.87)
-
-        # Double-layer soft glow
-        cv2.putText(frame, speed_val, (sp_x, sp_y), font, 1.8 * scale, (20, 20, 20), int(6 * scale), cv2.LINE_AA)
-        cv2.putText(frame, speed_val, (sp_x, sp_y), font, 1.8 * scale, self.text_white, max(2, int(2.5 * scale)), cv2.LINE_AA)
-        
-        # Micro unit label
-        cv2.putText(frame, "KM/H", (sp_x + int(len(speed_val) * 36 * scale) + int(8 * scale), sp_y - int(8 * scale)),
-                    cv2.FONT_HERSHEY_DUPLEX, 0.55 * scale, self.emerald, 1, cv2.LINE_AA)
-
-        return frame
