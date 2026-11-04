@@ -14,10 +14,12 @@ __pycache__/
 # Generated Reports, Logs & Local State
 # ==========================================
 *.pdf
+!docs/*.pdf
 session_report_*.pdf
 session_history.json
 data/session_history.json
 *.log
+
 
 # ==========================================
 # Media & Large Video Files

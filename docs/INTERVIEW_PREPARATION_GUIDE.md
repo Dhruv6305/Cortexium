@@ -571,3 +571,4 @@ python tools/extract_telemetry.py --video data/sample_videos/Dashcam_Video.mp4 -
 | **Telemetry CSV** | 550 rows in `data/telemetry.csv` `[VERIFIED]` | Know that it corresponds to the duration of `Dashcam_Video.mp4`. |
 | **Voice Engine** | `core/audio_alerts.py` (`pyttsx3`) `[VERIFIED]` | Clarify that `core/voice_engine.py` is a deprecated legacy placeholder. |
 | **Session Reports** | 15 pre-existing PDF reports in workspace `[VERIFIED]` | Open any existing report beforehand to inspect the visual chart layout. |
+
