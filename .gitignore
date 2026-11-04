@@ -1,34 +1,60 @@
-# Python Virtual Environment
+# ==========================================
+# Python Environments & Caching
+# ==========================================
 venv/
 .venv/
 env/
 ENV/
-
-# Python caching
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
+*.py[cod]
+*$py.class
 .pytest_cache/
 
-# Generated reports & logs
+# ==========================================
+# Generated Reports, Logs & Local State
+# ==========================================
 *.pdf
+session_report_*.pdf
 session_history.json
+data/session_history.json
+*.log
 
-# Model weights
-*.pt
-*.onnx
-
-# Media & Large Video Files (Prevent Git Push Timeouts)
-data/sample_videos/
+# ==========================================
+# Media & Large Video Files
+# ==========================================
+data/sample_videos/*
+!data/sample_videos/.gitkeep
+!data/sample_videos/Dashcam_Video.mp4
 data/debug_crops/
 *.mp4
+*.avi
+*.mov
+*.mkv
 *.jpg
 *.jpeg
 *.png
 
-# OS & IDE files
+# ==========================================
+# OS & Editor Metadata
+# ==========================================
 .DS_Store
 Thumbs.db
 .vscode/
+.idea/
+*.swp
+*.swo
+
+# ==========================================
+# Secrets & Environment Configurations
+# ==========================================
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ==========================================
+# Local Runner Scripts
+# ==========================================
+powershell.cmd
+powershell.bat
